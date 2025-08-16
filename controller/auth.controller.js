@@ -1,0 +1,89 @@
+import mongoose from 'mongoose';
+import bcrypt from "bcryptjs";
+import jwt from "jsonwebtoken";
+import {JWT_EXPIRES_IN, JWT_SECRET} from "../config/env.js";
+import User from "../models/user.model.js";
+
+export const signUp = async (req, res, next) => {
+    // implement sign up logic
+
+    const session = await mongoose.startSession();
+    session.startTransaction();
+    try{
+        // logic to create new user
+
+        const {name, email, password} = req.body;
+
+        // check if the user already exists
+
+        const existingUser=await User.findOne({email});
+        if(existingUser){
+            const error = new Error('User already exists');
+            error.statusCode = 409;
+            throw error;
+        }
+
+        // Hash password
+        const salt = await bcrypt.genSalt(10);
+        const hashedPassword= await bcrypt.hash(password, salt);
+
+        const newUser= await User.create([ {name,email, password:hashedPassword}], {session});
+        const token= await jwt.sign({userId: newUser[0]._id}, JWT_SECRET, {expiresIn: JWT_EXPIRES_IN});
+
+
+
+        await session.commitTransaction();
+        session.endSession();
+
+        res.status(201).json({
+            success: true,
+            message:"Successfully created user ",
+            data :{
+                token,
+                user:newUser[0],
+            }
+        })
+
+    }catch(error){
+        await session.abortTransaction();
+        session.endSession();
+        next(error);
+    }
+}
+
+export const signIn = async (req,res,next) => {
+    // implement sign In logic
+
+    try{
+        const {email,password}=req.body;
+        const user = await User.findOne({email});
+        if(!user){
+            const error = new Error('User Not  exists');
+            error.statusCode = 404;
+            throw error;
+        }
+        const isPasswordValid = await bcrypt.compare(password,user.password);
+        if(!isPasswordValid){
+            const error = new Error('Invalid Password');
+            error.statusCode = 401;
+            throw error;
+        }
+        const token = jwt.sign({userID:user._id},JWT_SECRET,{expiresIn: JWT_EXPIRES_IN});
+        res.status(201).json({
+            success: true,
+            message:"Successfully logged in",
+            data :{
+                token,
+                user
+            }
+        })
+
+    }catch(error){
+        next(error);
+    }
+
+}
+
+export const signOut = async () => {
+    // implement sign out logic
+}
